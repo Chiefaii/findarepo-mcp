@@ -1,7 +1,7 @@
 {
   "name": "findarepo-mcp",
-  "version": "1.0.0",
-  "description": "MCP server for findarepo.com that finds the best MCP servers, Claude skills, and trending GitHub repos, ranked daily by measured star velocity.",
+  "version": "1.1.0",
+  "description": "MCP server for findarepo.com that finds the best MCP servers, Claude skills, and trending GitHub repos, ranked daily by measured star velocity and commit cadence.",
   "type": "module",
   "bin": {
     "findarepo-mcp": "index.js"

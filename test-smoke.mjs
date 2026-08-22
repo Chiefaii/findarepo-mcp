@@ -18,6 +18,7 @@ const call = async (name, args) => {
 await call('search_mcp_servers', { query: 'postgres', limit: 3 });
 await call('search_claude_skills', { limit: 2 });
 await call('get_trending_repos', { category: 'ai-agents', limit: 2 });
+await call('get_most_active_repos', { limit: 3 });
 await call('compare_repos', { repoA: 'modelcontextprotocol/servers', repoB: 'punkpeye/awesome-mcp-servers' });
 await call('check_star_credibility', { repo: 'oven-sh/bun' });
 

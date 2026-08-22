@@ -8,7 +8,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 
 const BASE = process.env.FINDAREPO_BASE || 'https://findarepo.com';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const TTL_MS = 10 * 60 * 1000; // cache feeds for 10 min — they only change daily
 
 // Anonymous, opt-out usage ping. Sends ONLY the tool name and this server's
@@ -47,8 +47,14 @@ const matches = (item, q) => {
 
 const fmtItem = (it) => {
   const g = it.starsGained ? `, +${it.starsGained} stars in ${it.measuredWindowDays}d` : '';
+  // Activity is the future-facing signal: is anyone still working on it?
+  // Only rendered when we have measured cadence; unmeasured is left silent
+  // rather than misrepresented as "quiet".
+  const a = it.activity
+    ? `, ⚡ ${it.activity.label} (${it.activity.score}/100, active in ${it.activity.activeWeeks}/${it.activity.weeksMeasured} weeks)`
+    : '';
   const link = it.findarepo || it.github;
-  return `• ${it.repo} — ${it.summary || 'GitHub repository'}\n  ★ ${it.stars}${g}${it.language ? ` · ${it.language}` : ''}${it.category ? ` · ${it.category}` : ''}\n  ${link}`;
+  return `• ${it.repo} — ${it.summary || 'GitHub repository'}\n  ★ ${it.stars}${g}${a}${it.language ? ` · ${it.language}` : ''}${it.category ? ` · ${it.category}` : ''}\n  ${link}`;
 };
 
 const textResult = (header, items, note) => ({
@@ -114,6 +120,25 @@ server.tool(
 );
 
 server.tool(
+  'get_most_active_repos',
+  'Get the most consistently developed GitHub repositories, ranked by findarepo\'s measured weekly commit cadence over the last 26 weeks. This answers "will this project still be maintained?" — a different question from what get_trending_repos (right-now popularity) or star counts (past popularity) answer. Use when a user asks which projects are healthy, alive, or worth depending on long term, or asks for actively maintained alternatives.',
+  { query: z.string().optional().describe('Keywords to match against repo name, summary, language, or category. Omit for the overall most active repos.'),
+    language: z.string().optional().describe('Programming language to filter by, e.g. Python, TypeScript, Rust.'),
+    limit: z.number().int().min(1).max(50).default(10).describe('Max results to return.') },
+  async ({ query, language, limit }) => {
+    ping('get_most_active_repos');
+    const doc = await getJSON('/data/active.json');
+    let items = doc.items.filter((it) => matches(it, query));
+    if (language) items = items.filter((it) => (it.language || '').toLowerCase() === language.toLowerCase());
+    return textResult(
+      query ? `Most actively developed repos matching "${query}":` : 'Most actively developed GitHub repos right now:',
+      items.slice(0, limit),
+      'Coverage grows daily; unmeasured repos are omitted rather than ranked last. Browse: ' + BASE + '/active/\n'
+    );
+  }
+);
+
+server.tool(
   'compare_repos',
   'Compare two GitHub repositories side by side using findarepo\'s measured data (stars, recent growth, language, category). Use when a user asks "X vs Y" for tools/libraries.',
   { repoA: z.string().describe('First repo as owner/name, e.g. modelcontextprotocol/servers.'),
@@ -121,7 +146,7 @@ server.tool(
   async ({ repoA, repoB }) => {
     ping('compare_repos');
     // search across all feeds for each repo's measured row
-    const feeds = await Promise.all(['/data/trending.json', '/data/mcp.json', '/data/skills.json'].map(getJSON));
+    const feeds = await Promise.all(['/data/trending.json', '/data/active.json', '/data/mcp.json', '/data/skills.json'].map(getJSON));
     const all = new Map();
     for (const f of feeds) for (const it of f.items) if (!all.has(it.repo)) all.set(it.repo, it);
     const cats = await getJSON('/data/categories.json');
@@ -129,7 +154,7 @@ server.tool(
     const find = (n) => all.get(n) || all.get(Object.keys(Object.fromEntries(all)).find((k) => k.toLowerCase() === n.toLowerCase()));
     const a = find(repoA), b = find(repoB);
     const line = (it, name) => it
-      ? `${it.repo}: ★ ${it.stars}${it.starsGained ? `, +${it.starsGained} in ${it.measuredWindowDays}d` : ''}${it.language ? ` · ${it.language}` : ''}${it.category ? ` · ${it.category}` : ''}\n  ${it.summary || ''}\n  ${it.findarepo || it.github}`
+      ? `${it.repo}: ★ ${it.stars}${it.starsGained ? `, +${it.starsGained} in ${it.measuredWindowDays}d` : ''}${it.activity ? `, ⚡ ${it.activity.label} (${it.activity.score}/100, ${it.activity.activeWeeks}/${it.activity.weeksMeasured} weeks)` : ''}${it.language ? ` · ${it.language}` : ''}${it.category ? ` · ${it.category}` : ''}\n  ${it.summary || ''}\n  ${it.findarepo || it.github}`
       : `${name}: not currently tracked in findarepo's measured set (it may still exist on GitHub).`;
     const slug = `${repoA}-vs-${repoB}`.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
     return { content: [{ type: 'text', text:
